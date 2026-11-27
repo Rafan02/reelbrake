@@ -39,10 +39,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.reelbrake.android.data.ReelBrakeRepository
+import app.reelbrake.android.service.GuardServiceStatus
 import app.reelbrake.android.service.ReelBrakeAccessibilityService
 import app.reelbrake.android.ui.OverviewScreen
 import app.reelbrake.android.ui.ReelBrakeColors
@@ -66,6 +68,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep status bar & 3-button navigation icons bright white against ReelBrake's dark theme
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         notificationsPermissionState.value = isNotificationPermissionGranted()
         if (intent?.getBooleanExtra(GitHubUpdateManager.EXTRA_OPEN_UPDATES, false) == true) {
             initialTabState.intValue = 2
@@ -120,9 +127,13 @@ private fun ReelBrakeAppRoot(
 
     val snapshot by repo.snapshot.collectAsState()
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
-    var accessibilityEnabled by remember {
-        mutableStateOf(ReelBrakeAccessibilityService.isEnabledInSettings(context))
+    var guardStatus by remember {
+        mutableStateOf(ReelBrakeAccessibilityService.getGuardStatus(context))
     }
+    var ignoringBatteryOpt by remember {
+        mutableStateOf(ReelBrakeAccessibilityService.isIgnoringBatteryOptimizations(context))
+    }
+    val isXiaomiDevice = remember { ReelBrakeAccessibilityService.isXiaomiFamilyDevice() }
 
     var checkingUpdates by remember { mutableStateOf(false) }
     var updateStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -154,11 +165,12 @@ private fun ReelBrakeAppRoot(
         }
     }
 
-    // Re-check Accessibility & midnight date rollover every time user returns to app
+    // Re-check Accessibility, battery exemption & midnight date rollover every time user returns to app
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                accessibilityEnabled = ReelBrakeAccessibilityService.isEnabledInSettings(context)
+                guardStatus = ReelBrakeAccessibilityService.getGuardStatus(context)
+                ignoringBatteryOpt = ReelBrakeAccessibilityService.isIgnoringBatteryOptimizations(context)
                 repo.refreshDateRollover()
             }
         }
@@ -224,7 +236,9 @@ private fun ReelBrakeAppRoot(
             when (selectedTab) {
                 0 -> OverviewScreen(
                     snapshot = snapshot,
-                    accessibilityEnabled = accessibilityEnabled,
+                    guardStatus = guardStatus,
+                    ignoringBatteryOptimizations = ignoringBatteryOpt,
+                    isXiaomiDevice = isXiaomiDevice,
                     availableUpdate = availableUpdate,
                     onToggleGuard = { enabled ->
                         repo.updateSettings { it.copy(enabled = enabled) }
@@ -239,6 +253,12 @@ private fun ReelBrakeAppRoot(
                     },
                     onOpenAccessibilitySettings = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onOpenBatterySettings = {
+                        ReelBrakeAccessibilityService.openBatteryOptimizationSettings(context)
+                    },
+                    onOpenXiaomiAutostart = {
+                        ReelBrakeAccessibilityService.openXiaomiAutostartSettings(context)
                     },
                     onOpenUpdatesTab = { selectedTab = 2 }
                 )

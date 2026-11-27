@@ -16,8 +16,8 @@ android {
         applicationId = "app.reelbrake.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = propVersionCode ?: 10000
-        versionName = propVersionName ?: "1.0.0"
+        versionCode = propVersionCode ?: 10001
+        versionName = propVersionName ?: "1.0.1"
 
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
         vectorDrawables {

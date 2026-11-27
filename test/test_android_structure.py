@@ -27,11 +27,24 @@ class TestAndroidProjectStructure(unittest.TestCase):
             "android.permission.INTERNET",
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+            'android:stopWithTask="false"',
             "com.instagram.android",
             "ReelBrakeAccessibilityService",
             "androidx.core.content.FileProvider",
         ):
             self.assertIn(required, manifest_text)
+
+    def test_overlays_preserve_nav_bar_and_avoid_instagram_ui(self) -> None:
+        overlay_text = (
+            ANDROID_DIR / "app" / "src" / "main" / "java" / "app" / "reelbrake" / "android" / "service" / "ReelsOverlayController.kt"
+        ).read_text(encoding="utf-8")
+        # Never paint over system 3-button nav bar or status bar
+        self.assertNotIn("WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN", overlay_text)
+        self.assertIn("setFitInsetsTypes", overlay_text)
+        self.assertIn("WindowInsets.Type.ime()", overlay_text)
+        self.assertIn("OverlaySafeZoneFinder.findBestPosition", overlay_text)
+        self.assertIn("setOnApplyWindowInsetsListener", overlay_text)
 
     def test_accessibility_config_is_scoped_only_to_instagram(self) -> None:
         acc_text = (

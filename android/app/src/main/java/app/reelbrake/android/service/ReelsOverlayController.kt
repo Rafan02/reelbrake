@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -17,12 +18,15 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.ActionMode
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -34,11 +38,20 @@ import app.reelbrake.android.model.FrictionEngine
 import app.reelbrake.android.model.FrictionStage
 import app.reelbrake.android.model.ReelBrakeSnapshot
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
  * Renders lightweight native system overlays directly over Instagram Android using
- * WindowManager TYPE_ACCESSIBILITY_OVERLAY (no Compose lifecycle overhead, zero crash risk).
+ * WindowManager TYPE_ACCESSIBILITY_OVERLAY.
+ *
+ * Key design guarantees across all Android phones (including Android 13–15 & HyperOS/MIUI):
+ * 1. Never paints over the status bar or 3-button / gesture bottom navigation bar
+ *    (explicit `fitInsetsTypes = systemBars()` and NO `FLAG_LAYOUT_IN_SCREEN`).
+ * 2. Smart auto-avoidance floating pill positioned using live Instagram UI node bounds
+ *    so it never covers "Reels", "Friends", Settings, Camera, or action icons — plus 2D drag & snap.
+ * 3. Focused reflection-phrase mode collapses reset rows and responds to live IME WindowInsets
+ *    so the sentence, input box, match counter, and Unlock button always stay cleanly above the keyboard.
  */
 class ReelsOverlayController(
     private val context: Context,
@@ -49,14 +62,18 @@ class ReelsOverlayController(
     private val onEmergencyUnlock: () -> Unit
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val inputMethodManager =
+        context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var dimVeilView: View? = null
     private var pillView: View? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var pillDotView: View? = null
-    private var pillTitleView: TextView? = null
-    private var pillSubView: TextView? = null
+    private var pillMetricsView: TextView? = null
+    private var pillOnLeft = true
+    private var userDraggedPill = false
+    private var lastAutoRepositionMs = 0L
 
     private var modalContainer: FrameLayout? = null
     private var modalParams: WindowManager.LayoutParams? = null
@@ -68,14 +85,19 @@ class ReelsOverlayController(
     val isBlockingOverlayShowing: Boolean
         get() = modalContainer != null
 
-    fun render(snapshot: ReelBrakeSnapshot, breatheDismissedForLimit: Int) {
+    fun render(
+        snapshot: ReelBrakeSnapshot,
+        breatheDismissedForLimit: Int,
+        topHeaderBottomPx: Int = 0,
+        uiObstacles: List<ScreenRect> = emptyList()
+    ) {
         val friction = snapshot.friction
         if (!snapshot.settings.enabled) {
             hideAll()
             return
         }
 
-        // 1. Stage 1+: Non-touch-blocking warm matte dim veil
+        // 1. Stage 1+: Non-touch-blocking warm matte dim veil (bounded inside system bars)
         if (friction.dimAlpha > 0f && friction.stage != FrictionStage.LOCKED) {
             showOrUpdateDimVeil(friction.dimAlpha)
         } else {
@@ -93,16 +115,16 @@ class ReelsOverlayController(
 
         // 3. Stage 2: Mindful Breathing Pause (once per budget tier)
         if (friction.stage == FrictionStage.BREATHE && breatheDismissedForLimit != friction.effectiveReelLimit) {
-            showOrUpdatePill(snapshot)
+            showOrUpdatePill(snapshot, topHeaderBottomPx, uiObstacles)
             if (activeModalKind != "breathe") {
                 showBreatheModal(snapshot)
             }
             return
         }
 
-        // 4. Stage 0 / 1 (or Stage 2 after completing breathing pause): Floating Corner Pill only
+        // 4. Stage 0 / 1 (or Stage 2 after completing breathing pause): Compact Floating Pill only
         removeModal()
-        showOrUpdatePill(snapshot)
+        showOrUpdatePill(snapshot, topHeaderBottomPx, uiObstacles)
     }
 
     fun hideAll() {
@@ -112,7 +134,50 @@ class ReelsOverlayController(
     }
 
     /* ------------------------------------------------------------------------
-     * Layer 1: Warm Matte Dim Veil (Stage 1)
+     * Screen Metrics & Safe System Insets Helper
+     * --------------------------------------------------------------------- */
+    private data class SafeDisplayMetrics(
+        val screenWidthPx: Int,
+        val screenHeightPx: Int,
+        val safeTopPx: Int,
+        val safeBottomPx: Int,
+        val density: Float
+    )
+
+    private fun readSafeDisplayMetrics(): SafeDisplayMetrics {
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = runCatching { windowManager.currentWindowMetrics }.getOrNull()
+            if (metrics != null) {
+                val bounds = metrics.bounds
+                val sysInsets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                return SafeDisplayMetrics(
+                    screenWidthPx = bounds.width().coerceAtLeast(1),
+                    screenHeightPx = bounds.height().coerceAtLeast(1),
+                    safeTopPx = sysInsets.top.coerceAtLeast(0),
+                    safeBottomPx = (bounds.height() - sysInsets.bottom).coerceAtLeast(1),
+                    density = density
+                )
+            }
+        }
+        val statusBarId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val navBarId = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val statusBarPx = if (statusBarId > 0) context.resources.getDimensionPixelSize(statusBarId) else dp(28)
+        val navBarPx = if (navBarId > 0) context.resources.getDimensionPixelSize(navBarId) else dp(48)
+        return SafeDisplayMetrics(
+            screenWidthPx = dm.widthPixels.coerceAtLeast(1),
+            screenHeightPx = dm.heightPixels.coerceAtLeast(1),
+            safeTopPx = statusBarPx,
+            safeBottomPx = (dm.heightPixels - navBarPx).coerceAtLeast(1),
+            density = density
+        )
+    }
+
+    /* ------------------------------------------------------------------------
+     * Layer 1: Warm Matte Dim Veil (Stage 1) — never dims status/nav buttons
      * --------------------------------------------------------------------- */
     private fun showOrUpdateDimVeil(alpha: Float) {
         val existing = dimVeilView
@@ -130,10 +195,14 @@ class ReelsOverlayController(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setFitInsetsTypes(WindowInsets.Type.systemBars())
+                setFitInsetsIgnoringVisibility(false)
+            }
+        }
         try {
             windowManager.addView(veil, params)
             dimVeilView = veil
@@ -150,9 +219,13 @@ class ReelsOverlayController(
     }
 
     /* ------------------------------------------------------------------------
-     * Layer 2: Floating Corner Counter Pill (Stages 0, 1, 2)
+     * Layer 2: Compact Auto-Avoiding Floating Pill (Stages 0, 1, 2)
      * --------------------------------------------------------------------- */
-    private fun showOrUpdatePill(snapshot: ReelBrakeSnapshot) {
+    private fun showOrUpdatePill(
+        snapshot: ReelBrakeSnapshot,
+        topHeaderBottomPx: Int,
+        uiObstacles: List<ScreenRect>
+    ) {
         val friction = snapshot.friction
         val stageColor = when (friction.stage) {
             FrictionStage.FADE -> COLOR_AMBER
@@ -160,98 +233,137 @@ class ReelsOverlayController(
             else -> COLOR_SAGE
         }
 
+        val metrics = readSafeDisplayMetrics()
+        val estPillW = dp(156)
+        val estPillH = dp(34)
+
         if (pillView == null) {
+            userDraggedPill = false
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(10), dp(8))
+                setPadding(dp(10), dp(5), dp(6), dp(5))
                 background = roundedBg(COLOR_PILL_BG, strokeColor = stageColor, strokeWidthDp = 1, radiusDp = 999)
-                elevation = dp(10).toFloat()
+                elevation = dp(8).toFloat()
             }
 
             val dot = View(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
-                    marginEnd = dp(9)
+                layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                    marginEnd = dp(7)
                 }
                 background = roundedBg(stageColor, radiusDp = 99)
             }
             pillDotView = dot
 
-            val metricsCol = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
+            val metricsLabel = TextView(context).apply {
+                setTextColor(COLOR_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    marginEnd = dp(10)
+                    marginEnd = dp(8)
                 }
             }
-
-            val title = TextView(context).apply {
-                setTextColor(COLOR_TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.DEFAULT_BOLD
-            }
-            val sub = TextView(context).apply {
-                setTextColor(COLOR_MUTED)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            }
-            pillTitleView = title
-            pillSubView = sub
-            metricsCol.addView(title)
-            metricsCol.addView(sub)
+            pillMetricsView = metricsLabel
 
             val leaveBtn = TextView(context).apply {
-                text = "Leave"
+                text = "Exit"
                 setTextColor(Color.parseColor("#CCF7DF"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(11), dp(5), dp(11), dp(5))
-                background = roundedBg(Color.parseColor("#287ECEA0"), strokeColor = Color.parseColor("#557ECEA0"), strokeWidthDp = 1, radiusDp = 999)
+                setPadding(dp(9), dp(3), dp(9), dp(3))
+                background = roundedBg(
+                    Color.parseColor("#287ECEA0"),
+                    strokeColor = Color.parseColor("#557ECEA0"),
+                    strokeWidthDp = 1,
+                    radiusDp = 999
+                )
                 setOnClickListener { onLeaveReels() }
             }
 
             container.addView(dot)
-            container.addView(metricsCol)
+            container.addView(metricsLabel)
             container.addView(leaveBtn)
 
+            val initialPlacement = OverlaySafeZoneFinder.findBestPosition(
+                screenWidthPx = metrics.screenWidthPx,
+                screenHeightPx = metrics.screenHeightPx,
+                density = metrics.density,
+                safeTopPx = metrics.safeTopPx,
+                safeBottomPx = metrics.safeBottomPx,
+                pillWidthPx = estPillW,
+                pillHeightPx = estPillH,
+                topHeaderBottomPx = topHeaderBottomPx,
+                obstacles = uiObstacles
+            )
+
+            pillOnLeft = initialPlacement.side == PillAnchorSide.LEFT
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                x = dp(12)
-                y = dp(48)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    setFitInsetsIgnoringVisibility(false)
+                }
+                gravity = Gravity.TOP or if (pillOnLeft) Gravity.START else Gravity.END
+                x = initialPlacement.marginHorizontalPx
+                y = (initialPlacement.screenY - metrics.safeTopPx).coerceAtLeast(dp(64))
             }
 
-            // Allow vertical dragging so the user can reposition the pill if needed
-            var initialY = 0
-            var initialTouchY = 0f
+            // Smooth 2D drag with snap-to-edge so user can also slide the pill anywhere
+            var startX = 0
+            var startY = 0
+            var startTouchX = 0f
+            var startTouchY = 0f
             var dragging = false
-            container.setOnTouchListener { _, event ->
+            container.setOnTouchListener { view, event ->
+                val curMetrics = readSafeDisplayMetrics()
+                val usableHeight = (curMetrics.safeBottomPx - curMetrics.safeTopPx - view.height.coerceAtLeast(estPillH))
+                    .coerceAtLeast(dp(120))
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        initialY = params.y
-                        initialTouchY = event.rawY
+                        startX = params.x
+                        startY = params.y
+                        startTouchX = event.rawX
+                        startTouchY = event.rawY
                         dragging = false
                         false
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val deltaY = (event.rawY - initialTouchY).roundToInt()
-                        if (abs(deltaY) > dp(6)) {
+                        val dx = (event.rawX - startTouchX).roundToInt()
+                        val dy = (event.rawY - startTouchY).roundToInt()
+                        if (abs(dx) > dp(6) || abs(dy) > dp(6)) {
                             dragging = true
-                            params.y = (initialY + deltaY).coerceIn(dp(28), dp(520))
+                            userDraggedPill = true
+                            params.y = (startY + dy).coerceIn(dp(6), usableHeight)
+                            val signedDx = if (pillOnLeft) dx else -dx
+                            val maxX = (curMetrics.screenWidthPx - view.width.coerceAtLeast(estPillW) - dp(8))
+                                .coerceAtLeast(dp(10))
+                            params.x = (startX + signedDx).coerceIn(dp(8), maxX)
                             runCatching { windowManager.updateViewLayout(container, params) }
                             true
                         } else {
                             false
                         }
                     }
-                    MotionEvent.ACTION_UP -> dragging
+                    MotionEvent.ACTION_UP -> {
+                        if (dragging) {
+                            // Snap cleanly to left or right edge based on release point
+                            pillOnLeft = event.rawX < (curMetrics.screenWidthPx / 2f)
+                            params.gravity = Gravity.TOP or if (pillOnLeft) Gravity.START else Gravity.END
+                            params.x = dp(10)
+                            params.y = params.y.coerceIn(dp(6), usableHeight)
+                            runCatching { windowManager.updateViewLayout(container, params) }
+                        }
+                        dragging
+                    }
                     else -> false
                 }
             }
@@ -260,21 +372,67 @@ class ReelsOverlayController(
                 windowManager.addView(container, params)
                 pillView = container
                 pillParams = params
+                lastAutoRepositionMs = System.currentTimeMillis()
             } catch (_: Exception) {
                 return
+            }
+        } else if (!userDraggedPill && (uiObstacles.isNotEmpty() || topHeaderBottomPx > 0)) {
+            // Re-check live Instagram UI elements (throttled to avoid visual jitter)
+            val now = System.currentTimeMillis()
+            val existingView = pillView
+            val existingParams = pillParams
+            if (existingView != null && existingParams != null && now - lastAutoRepositionMs >= 450L) {
+                val loc = IntArray(2)
+                existingView.getLocationOnScreen(loc)
+                val actualW = existingView.width.takeIf { it > 0 } ?: estPillW
+                val actualH = existingView.height.takeIf { it > 0 } ?: estPillH
+                val currentRect = ScreenRect(
+                    left = loc[0],
+                    top = loc[1],
+                    right = loc[0] + actualW,
+                    bottom = loc[1] + actualH
+                )
+                val overlapsHeader = topHeaderBottomPx > metrics.safeTopPx &&
+                    currentRect.top < topHeaderBottomPx + dp(8)
+                val overlapsNode = OverlaySafeZoneFinder.hasCollision(currentRect, uiObstacles, metrics.density)
+
+                if (overlapsHeader || overlapsNode) {
+                    val best = OverlaySafeZoneFinder.findBestPosition(
+                        screenWidthPx = metrics.screenWidthPx,
+                        screenHeightPx = metrics.screenHeightPx,
+                        density = metrics.density,
+                        safeTopPx = metrics.safeTopPx,
+                        safeBottomPx = metrics.safeBottomPx,
+                        pillWidthPx = actualW,
+                        pillHeightPx = actualH,
+                        topHeaderBottomPx = topHeaderBottomPx,
+                        obstacles = uiObstacles
+                    )
+                    val targetLeft = best.side == PillAnchorSide.LEFT
+                    val targetGravity = Gravity.TOP or if (targetLeft) Gravity.START else Gravity.END
+                    val targetY = (best.screenY - metrics.safeTopPx).coerceAtLeast(dp(64))
+                    if (existingParams.gravity != targetGravity || abs(existingParams.y - targetY) > dp(6)) {
+                        pillOnLeft = targetLeft
+                        existingParams.gravity = targetGravity
+                        existingParams.x = best.marginHorizontalPx
+                        existingParams.y = targetY
+                        runCatching { windowManager.updateViewLayout(existingView, existingParams) }
+                        lastAutoRepositionMs = now
+                    }
+                }
             }
         }
 
         // Update live numbers & colors
-        pillView?.background = roundedBg(COLOR_PILL_BG, strokeColor = withAlpha(stageColor, 145), strokeWidthDp = 1, radiusDp = 999)
+        pillView?.background = roundedBg(
+            COLOR_PILL_BG,
+            strokeColor = withAlpha(stageColor, 155),
+            strokeWidthDp = 1,
+            radiusDp = 999
+        )
         pillDotView?.background = roundedBg(stageColor, radiusDp = 99)
-        pillTitleView?.text = "Reel ${friction.reelsWatched} / ${friction.effectiveReelLimit}"
-        val stageTag = when (friction.stage) {
-            FrictionStage.FADE -> "Dimming ${(friction.dimAlpha * 100).roundToInt()}%"
-            FrictionStage.BREATHE -> "Mindful pause"
-            else -> "Aware"
-        }
-        pillSubView?.text = "${FrictionEngine.formatDuration(friction.secondsWatched)} / ${FrictionEngine.formatDuration(friction.effectiveSecondLimit)} • $stageTag"
+        val timeText = FrictionEngine.formatDuration(friction.secondsWatched)
+        pillMetricsView?.text = "${friction.reelsWatched}/${friction.effectiveReelLimit} • $timeText"
     }
 
     private fun removePill() {
@@ -283,8 +441,8 @@ class ReelsOverlayController(
             pillView = null
             pillParams = null
             pillDotView = null
-            pillTitleView = null
-            pillSubView = null
+            pillMetricsView = null
+            userDraggedPill = false
         }
     }
 
@@ -298,20 +456,33 @@ class ReelsOverlayController(
         val durationSec = snapshot.settings.breatheDurationSec.coerceIn(4, 30)
         val root = FrameLayout(context).apply {
             setBackgroundColor(Color.parseColor("#E60B0F0D"))
-            setPadding(dp(22), dp(36), dp(22), dp(36))
             isClickable = true
             isFocusable = true
+        }
+
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val wrapper = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(24), dp(20), dp(24))
         }
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(28), dp(24), dp(24))
+            setPadding(dp(22), dp(24), dp(22), dp(22))
             background = roundedBg(COLOR_CARD, strokeColor = Color.parseColor("#24FFFFFF"), strokeWidthDp = 1, radiusDp = 24)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
@@ -319,17 +490,17 @@ class ReelsOverlayController(
         val title = TextView(context).apply {
             text = "Take one slow breath"
             setTextColor(COLOR_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(0, dp(10), 0, dp(6))
         }
         val desc = TextView(context).apply {
             text = "You've scrolled ${snapshot.friction.reelsWatched} of ${snapshot.friction.effectiveReelLimit} reels (${FrictionEngine.formatDuration(snapshot.friction.secondsWatched)}). Pause before the next clip pulls you in."
             setTextColor(COLOR_MUTED)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(16))
+            setPadding(0, 0, 0, dp(14))
         }
         val intentionBox = makeIntentionBox(snapshot.settings.intention)
 
@@ -340,9 +511,9 @@ class ReelsOverlayController(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             background = roundedBg(Color.parseColor("#2A7ECEA0"), strokeColor = COLOR_SAGE, strokeWidthDp = 2, radiusDp = 999)
-            layoutParams = LinearLayout.LayoutParams(dp(112), dp(112)).apply {
-                topMargin = dp(10)
-                bottomMargin = dp(10)
+            layoutParams = LinearLayout.LayoutParams(dp(106), dp(106)).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
             }
         }
 
@@ -350,7 +521,7 @@ class ReelsOverlayController(
             text = "${durationSec}s remaining"
             setTextColor(COLOR_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, 0, 0, dp(18))
+            setPadding(0, 0, 0, dp(16))
         }
 
         val leaveBtn = makePrimaryButton("Step away now (Recommended)", COLOR_SAGE, COLOR_DARK_INK) {
@@ -365,7 +536,7 @@ class ReelsOverlayController(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER
             isEnabled = false
-            setPadding(dp(12), dp(14), dp(12), dp(6))
+            setPadding(dp(12), dp(12), dp(12), dp(4))
             setOnClickListener {
                 if (isEnabled) {
                     removeModal()
@@ -382,17 +553,23 @@ class ReelsOverlayController(
         card.addView(countdownLabel)
         card.addView(leaveBtn)
         card.addView(continueBtn)
-        root.addView(card)
+        wrapper.addView(card)
+        scroll.addView(wrapper)
+        root.addView(scroll)
 
-        // Attach non-focusable touch-blocking modal
+        // Attach non-focusable touch-blocking modal strictly inside system bars (nav bar stays visible!)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setFitInsetsTypes(WindowInsets.Type.systemBars())
+                setFitInsetsIgnoringVisibility(false)
+            }
+        }
         try {
             windowManager.addView(root, params)
             modalContainer = root
@@ -438,7 +615,7 @@ class ReelsOverlayController(
     }
 
     /* ------------------------------------------------------------------------
-     * Layer 3B: Stage 3 — Hard Brake Lock Shield + Anti-Paste Reflection Box
+     * Layer 3B: Stage 3 — Hard Brake Lock Shield + Focused Keyboard Reflection Mode
      * --------------------------------------------------------------------- */
     private fun showLockModal(snapshot: ReelBrakeSnapshot) {
         removeModal()
@@ -449,29 +626,32 @@ class ReelsOverlayController(
         val quiet = friction.quietHoursActive
 
         val root = FrameLayout(context).apply {
-            setBackgroundColor(Color.parseColor("#F20B0F0D"))
+            setBackgroundColor(Color.parseColor("#EE0B0F0D"))
             isClickable = true
             isFocusable = true
+            isFocusableInTouchMode = true
         }
 
         val scroll = ScrollView(context).apply {
             isFillViewport = true
+            clipToPadding = false
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
+        // Use TOP|CENTER_HORIZONTAL (never Gravity.CENTER!) so top content NEVER clips off-screen
         val wrapper = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(20), dp(44), dp(20), dp(44))
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(16), dp(18), dp(20))
         }
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(26), dp(22), dp(22))
+            setPadding(dp(20), dp(20), dp(20), dp(20))
             background = roundedBg(COLOR_CARD, strokeColor = Color.parseColor("#24FFFFFF"), strokeWidthDp = 1, radiusDp = 24)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -479,18 +659,28 @@ class ReelsOverlayController(
             )
         }
 
+        // --- NORMAL LOCK SHIELD CONTENT (hidden cleanly while typing reflection phrase) ---
+        val normalContentGroup = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
         val badgeText = if (quiet) "QUIET HOURS ACTIVE" else "STAGE 3 • REELS BRAKE ENGAGED"
-        card.addView(makeBadge(badgeText, COLOR_CORAL, Color.parseColor("#29E47D65")))
+        normalContentGroup.addView(makeBadge(badgeText, COLOR_CORAL, Color.parseColor("#29E47D65")))
 
         val title = TextView(context).apply {
             text = if (quiet) "Reels are resting tonight." else "You stopped the scroll."
             setTextColor(COLOR_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(0, dp(10), 0, dp(6))
         }
-        card.addView(title)
+        normalContentGroup.addView(title)
 
         val subtitle = TextView(context).apply {
             text = if (quiet) {
@@ -499,96 +689,138 @@ class ReelsOverlayController(
                 "Daily budget complete (${friction.reelsWatched}/${friction.effectiveReelLimit} reels • ${FrictionEngine.formatDuration(friction.secondsWatched)}). DMs and posts stay open."
             }
             setTextColor(COLOR_MUTED)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(12))
         }
-        card.addView(subtitle)
-        card.addView(makeIntentionBox(settings.intention))
+        normalContentGroup.addView(subtitle)
+        normalContentGroup.addView(makeIntentionBox(settings.intention))
 
-        // 2-Minute Reset Alternatives
+        // 2-Minute Reset Alternatives (compact rows so the full card fits comfortably without clipping)
         if (settings.alternatives.isNotEmpty()) {
             val altHeader = TextView(context).apply {
                 text = "PICK A 2-MINUTE RESET INSTEAD"
                 setTextColor(COLOR_MUTED)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 typeface = Typeface.DEFAULT_BOLD
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(14); bottomMargin = dp(8) }
+                ).apply { topMargin = dp(10); bottomMargin = dp(6) }
             }
-            card.addView(altHeader)
+            normalContentGroup.addView(altHeader)
 
             settings.alternatives.take(4).forEach { alt ->
                 val row = TextView(context).apply {
                     text = "${alt.label}  •  ${alt.duration}"
                     setTextColor(COLOR_TEXT)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setPadding(dp(14), dp(11), dp(14), dp(11))
-                    background = roundedBg(Color.parseColor("#0DFFFFFF"), strokeColor = Color.parseColor("#18FFFFFF"), strokeWidthDp = 1, radiusDp = 12)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = roundedBg(Color.parseColor("#0DFFFFFF"), strokeColor = Color.parseColor("#18FFFFFF"), strokeWidthDp = 1, radiusDp = 11)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(7) }
+                    ).apply { bottomMargin = dp(6) }
                     setOnClickListener {
-                        background = roundedBg(Color.parseColor("#247ECEA0"), strokeColor = COLOR_SAGE, strokeWidthDp = 1, radiusDp = 12)
+                        background = roundedBg(Color.parseColor("#247ECEA0"), strokeColor = COLOR_SAGE, strokeWidthDp = 1, radiusDp = 11)
                         text = "✓ ${alt.label}"
                         onAlternativePicked(alt.label)
                         mainHandler.postDelayed({ onLeaveReels() }, 450L)
                     }
                 }
-                card.addView(row)
+                normalContentGroup.addView(row)
             }
         }
 
-        // Primary exit actions
         val exitBtn = makePrimaryButton("Exit Reels (Keep DMs Open)", COLOR_SAGE, COLOR_DARK_INK) {
             onLeaveReels()
         }.apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
         }
-        card.addView(exitBtn)
+        normalContentGroup.addView(exitBtn)
 
         val dashBtn = makePrimaryButton("Open ReelBrake App", Color.parseColor("#14FFFFFF"), COLOR_TEXT) {
             onOpenApp()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
         }
-        card.addView(dashBtn)
+        normalContentGroup.addView(dashBtn)
 
-        // Optional Anti-Paste Mindful Reflection Unlock (disabled in Strict Mode, Quiet Hours, or once daily cap hit)
+        card.addView(normalContentGroup)
+
+        // --- FOCUSED ANTI-PASTE REFLECTION MODE (compact top-pinned panel that ALWAYS stays above the keyboard) ---
+        var reflectionOpen = false
+        var activePhraseInput: EditText? = null
+        var closeReflectionPanel: (() -> Unit)? = null
+
         if (!settings.strictMode && !quiet) {
             if (friction.emergencyUnlocksRemaining <= 0) {
                 val exhaustedNote = TextView(context).apply {
                     text = "Daily extension limit reached (${friction.emergencyUnlocksUsed}/${friction.maxEmergencyUnlocksPerDay} used) — Reels reset at midnight."
                     setTextColor(COLOR_MUTED)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(14), dp(8), dp(4))
+                    setPadding(dp(8), dp(12), dp(8), dp(2))
                 }
-                card.addView(exhaustedNote)
+                normalContentGroup.addView(exhaustedNote)
             } else {
-                val unlockContainer = LinearLayout(context).apply {
+                val reflectionPanel = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     visibility = View.GONE
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(12) }
+                    )
+                }
+
+                // Header row inside focused reflection view: Back button + remaining badge
+                val reflectionHeaderRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(10) }
+                }
+
+                val backToOptionsBtn = TextView(context).apply {
+                    text = "← Back"
+                    setTextColor(COLOR_SAGE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(4), dp(6), dp(12), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                val remainingBadge = makeBadge(
+                    "${friction.emergencyUnlocksRemaining} OF ${friction.maxEmergencyUnlocksPerDay} LEFT TODAY",
+                    COLOR_AMBER,
+                    Color.parseColor("#26F2B362")
+                )
+
+                reflectionHeaderRow.addView(backToOptionsBtn)
+                reflectionHeaderRow.addView(remainingBadge)
+
+                val instructionTitle = TextView(context).apply {
+                    text = "Type this sentence to unlock +${settings.emergencyExtraReels} reels / +${settings.emergencyExtraMinutes} min:"
+                    setTextColor(COLOR_TEXT)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, 0, 0, dp(8))
                 }
 
                 val phrasePrompt = TextView(context).apply {
                     text = settings.emergencyPhrase
                     setTextColor(COLOR_AMBER)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    typeface = Typeface.DEFAULT_BOLD
                     setTextIsSelectable(false)
                     setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = roundedBg(Color.parseColor("#1CF2B362"), strokeColor = Color.parseColor("#44F2B362"), strokeWidthDp = 1, radiusDp = 10)
+                    background = roundedBg(Color.parseColor("#1CF2B362"), strokeColor = Color.parseColor("#55F2B362"), strokeWidthDp = 1, radiusDp = 11)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(8) }
+                    ).apply { bottomMargin = dp(10) }
                 }
 
                 val statusText = TextView(context).apply {
@@ -603,22 +835,26 @@ class ReelsOverlayController(
                     Color.parseColor("#2AFFFFFF"),
                     Color.parseColor("#88948E")
                 ) {
+                    activePhraseInput?.let { hideKeyboard(it) }
                     onEmergencyUnlock()
                 }.apply {
                     isEnabled = false
                 }
 
                 val phraseInput = EditText(context).apply {
-                    hint = "Type exact sentence above (spaces allowed)…"
+                    hint = "Type the exact sentence above…"
                     setHintTextColor(Color.parseColor("#6E7873"))
                     setTextColor(COLOR_TEXT)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     isSingleLine = false
+                    minLines = 2
                     maxLines = 3
+                    gravity = Gravity.TOP or Gravity.START
                     isLongClickable = false
-                    setPadding(dp(12), dp(11), dp(12), dp(11))
-                    background = roundedBg(Color.parseColor("#FF0E1310"), strokeColor = Color.parseColor("#33FFFFFF"), strokeWidthDp = 1, radiusDp = 10)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = roundedBg(Color.parseColor("#FF0E1310"), strokeColor = Color.parseColor("#44FFFFFF"), strokeWidthDp = 1, radiusDp = 11)
+
                     // Block Android text-selection paste menu
                     val blockActionMode = object : ActionMode.Callback {
                         override fun onCreateActionMode(mode: ActionMode?, menu: Menu?) = false
@@ -629,7 +865,7 @@ class ReelsOverlayController(
                     customSelectionActionModeCallback = blockActionMode
                     customInsertionActionModeCallback = blockActionMode
 
-                    // Reject bulk clipboard-strip insertions (Gboard / Samsung clipboard chips)
+                    // Reject bulk clipboard-strip insertions (Gboard / Xiaomi / Samsung clipboard chips)
                     filters = arrayOf(
                         InputFilter { source, start, end, _, _, _ ->
                             val insertedLen = end - start
@@ -673,54 +909,136 @@ class ReelsOverlayController(
                         }
                     })
                 }
+                activePhraseInput = phraseInput
 
-                unlockContainer.addView(phrasePrompt)
-                unlockContainer.addView(phraseInput)
-                unlockContainer.addView(statusText)
-                unlockContainer.addView(submitUnlockBtn)
+                val closeAction = {
+                    reflectionOpen = false
+                    hideKeyboard(phraseInput)
+                    reflectionPanel.visibility = View.GONE
+                    normalContentGroup.visibility = View.VISIBLE
+                    setModalFocusable(false)
+                    scroll.scrollTo(0, 0)
+                }
+                closeReflectionPanel = closeAction
+
+                backToOptionsBtn.setOnClickListener { closeAction() }
+
+                // Pressing the phone Back button while typing exits reflection mode cleanly
+                phraseInput.setOnKeyListener { _, keyCode, event ->
+                    if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && reflectionOpen) {
+                        closeAction()
+                        true
+                    } else {
+                        false
+                    }
+                }
+
+                reflectionPanel.addView(reflectionHeaderRow)
+                reflectionPanel.addView(instructionTitle)
+                reflectionPanel.addView(phrasePrompt)
+                reflectionPanel.addView(phraseInput)
+                reflectionPanel.addView(statusText)
+                reflectionPanel.addView(submitUnlockBtn)
+                card.addView(reflectionPanel)
 
                 val toggleUnlock = TextView(context).apply {
                     text = "Need an intentional extension? (${friction.emergencyUnlocksRemaining} of ${friction.maxEmergencyUnlocksPerDay} left today)"
                     setTextColor(COLOR_MUTED)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(14), dp(12), dp(4))
+                    setPadding(dp(10), dp(12), dp(10), dp(2))
                     setOnClickListener {
-                        val opening = unlockContainer.visibility != View.VISIBLE
-                        unlockContainer.visibility = if (opening) View.VISIBLE else View.GONE
-                        // Dynamically allow keyboard focus ONLY while reflection box is open
-                        setModalFocusable(opening)
-                        if (opening) {
-                            phraseInput.requestFocus()
-                        }
+                        reflectionOpen = true
+                        normalContentGroup.visibility = View.GONE
+                        reflectionPanel.visibility = View.VISIBLE
+                        scroll.scrollTo(0, 0)
+                        setModalFocusable(true)
+                        mainHandler.postDelayed({
+                            if (modalContainer != null && reflectionOpen) {
+                                phraseInput.requestFocus()
+                                showKeyboard(phraseInput)
+                                scroll.post { scroll.smoothScrollTo(0, 0) }
+                            }
+                        }, 80L)
                     }
                 }
-                card.addView(toggleUnlock)
-                card.addView(unlockContainer)
+                normalContentGroup.addView(toggleUnlock)
             }
+        }
+
+        // Pressing Back on root while focusable closes reflection panel cleanly
+        root.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if (reflectionOpen) {
+                    closeReflectionPanel?.invoke()
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
+
+        // Belt-and-suspenders WindowInsets listener: guarantees keyboard & nav bar padding on ALL Android 8–15 ROMs
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.ime()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
+            }
+            val extraBottom = max(0, imeBottom)
+            scroll.setPadding(0, 0, 0, extraBottom + dp(12))
+            if (extraBottom > 0 && reflectionOpen) {
+                scroll.post {
+                    activePhraseInput?.let { input ->
+                        scroll.smoothScrollTo(0, (input.top - dp(40)).coerceAtLeast(0))
+                    }
+                }
+            }
+            insets
         }
 
         wrapper.addView(card)
         scroll.addView(wrapper)
         root.addView(scroll)
 
+        // IMPORTANT: No FLAG_LAYOUT_IN_SCREEN! Explicit fitInsetsTypes keeps the 3-button nav bar
+        // and status bar 100% visible, and automatically shrinks the overlay above the soft keyboard.
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                setFitInsetsIgnoringVisibility(false)
+            }
         }
 
         try {
             windowManager.addView(root, params)
             modalContainer = root
             modalParams = params
+            root.requestApplyInsets()
         } catch (_: Exception) {
             activeModalKind = null
+        }
+    }
+
+    private fun showKeyboard(view: View) {
+        runCatching {
+            inputMethodManager?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideKeyboard(view: View) {
+        runCatching {
+            inputMethodManager?.hideSoftInputFromWindow(view.windowToken, 0)
         }
     }
 
@@ -741,6 +1059,7 @@ class ReelsOverlayController(
         breatheCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
         breatheCountdownRunnable = null
         modalContainer?.let {
+            runCatching { hideKeyboard(it) }
             runCatching { windowManager.removeViewImmediate(it) }
         }
         modalContainer = null
@@ -755,9 +1074,9 @@ class ReelsOverlayController(
         TextView(context).apply {
             text = label
             setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(11), dp(4), dp(11), dp(4))
             background = roundedBg(bgColor, strokeColor = withAlpha(textColor, 95), strokeWidthDp = 1, radiusDp = 999)
         }
 
@@ -765,15 +1084,15 @@ class ReelsOverlayController(
         TextView(context).apply {
             text = "\"${intention.ifBlank { "Protect your attention." }}\""
             setTextColor(Color.parseColor("#DCE5DF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.ITALIC)
             gravity = Gravity.CENTER
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
             background = roundedBg(Color.parseColor("#127ECEA0"), strokeColor = Color.parseColor("#357ECEA0"), strokeWidthDp = 1, radiusDp = 12)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
+            ).apply { bottomMargin = dp(4) }
         }
 
     private fun makePrimaryButton(label: String, bgColor: Int, textColor: Int, onClick: () -> Unit): Button =
@@ -781,12 +1100,12 @@ class ReelsOverlayController(
             text = label
             isAllCaps = false
             setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             background = roundedBg(bgColor, radiusDp = 13)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(46)
+                dp(44)
             )
             setOnClickListener { onClick() }
         }

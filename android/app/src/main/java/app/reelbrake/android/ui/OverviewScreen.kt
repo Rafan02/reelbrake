@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -51,6 +52,7 @@ import app.reelbrake.android.model.FrictionStage
 import app.reelbrake.android.model.GuardEvent
 import app.reelbrake.android.model.HistoryDay
 import app.reelbrake.android.model.ReelBrakeSnapshot
+import app.reelbrake.android.service.GuardServiceStatus
 import app.reelbrake.android.update.ReleaseInfo
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -58,14 +60,19 @@ import kotlin.math.roundToInt
 @Composable
 fun OverviewScreen(
     snapshot: ReelBrakeSnapshot,
-    accessibilityEnabled: Boolean,
+    guardStatus: GuardServiceStatus,
+    ignoringBatteryOptimizations: Boolean,
+    isXiaomiDevice: Boolean,
     availableUpdate: ReleaseInfo?,
     onToggleGuard: (Boolean) -> Unit,
     onLockNow: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenXiaomiAutostart: () -> Unit,
     onOpenUpdatesTab: () -> Unit
 ) {
+    val accessibilityEnabled = guardStatus == GuardServiceStatus.ACTIVE
     val friction = snapshot.friction
     val settings = snapshot.settings
     val today = snapshot.today
@@ -157,9 +164,10 @@ fun OverviewScreen(
             }
         }
 
-        // Guided 2-step setup card (disappears automatically once Accessibility is ON)
+        // Guided setup card (disappears automatically once Accessibility is ACTIVE)
         if (!accessibilityEnabled) {
             item {
+                val killedBySystem = guardStatus == GuardServiceStatus.ENABLED_BUT_KILLED
                 CalmCard(
                     borderColor = ReelBrakeColors.Amber.copy(alpha = 0.45f),
                     containerColor = Color(0xFF1C1812)
@@ -173,7 +181,11 @@ fun OverviewScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Enable Instagram Reels Guard",
+                            text = if (killedBySystem) {
+                                "Guard Paused by System Battery Saver"
+                            } else {
+                                "Enable Instagram Reels Guard"
+                            },
                             color = ReelBrakeColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
@@ -181,14 +193,18 @@ fun OverviewScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "ReelBrake uses Android Accessibility strictly on Instagram so it can protect Reels while leaving your DMs open.",
+                        text = if (killedBySystem) {
+                            "Your phone stopped ReelBrake in the background. Allow unrestricted battery & Autostart below, then toggle ReelBrake OFF and ON once in Accessibility."
+                        } else {
+                            "ReelBrake uses Android Accessibility strictly on Instagram so it can protect Reels while leaving your DMs open."
+                        },
                         color = ReelBrakeColors.TextSoft,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "1. On Android 13–15 sideloaded installs: tap App Info → top-right ⋮ menu → Allow restricted settings.\n2. Tap Accessibility Settings → Installed apps → ReelBrake → Turn ON.",
+                        text = "1. Android 13–15 first install: tap App Info → top-right ⋮ menu → Allow restricted settings.\n2. Tap Accessibility → Downloaded/Installed apps → ReelBrake → turn ON \"Use ReelBrake\" only (leave the edge shortcut OFF).",
                         color = ReelBrakeColors.TextMuted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
@@ -215,6 +231,84 @@ fun OverviewScreen(
                             )
                         ) {
                             Text("2. Accessibility", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Background survival card (prevents Xiaomi HyperOS / MIUI / OEM battery killers from turning Accessibility OFF)
+        if (!ignoringBatteryOptimizations || isXiaomiDevice) {
+            item {
+                val needsBatteryFix = !ignoringBatteryOptimizations
+                CalmCard(
+                    borderColor = if (needsBatteryFix) {
+                        ReelBrakeColors.Amber.copy(alpha = 0.35f)
+                    } else {
+                        ReelBrakeColors.BorderSubtle
+                    },
+                    containerColor = if (needsBatteryFix) Color(0xFF191914) else ReelBrakeColors.BgCard
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (needsBatteryFix) Icons.Rounded.Warning else Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = if (needsBatteryFix) ReelBrakeColors.Amber else ReelBrakeColors.Sage,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isXiaomiDevice) {
+                                "Keep Guard Active on Redmi / Xiaomi"
+                            } else {
+                                "Keep Guard Active in Background"
+                            },
+                            color = ReelBrakeColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (isXiaomiDevice) {
+                            "HyperOS / MIUI turns Accessibility OFF when apps are closed unless you set Battery to No restrictions and turn Background Autostart ON. You can also lock ReelBrake in Recents (long-press → Lock icon)."
+                        } else {
+                            "Allow unrestricted background battery so Android never turns off the Reels overlay when you close the app."
+                        },
+                        color = ReelBrakeColors.TextMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.5.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenBatterySettings,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (needsBatteryFix) ReelBrakeColors.Amber else Color(0x20FFFFFF),
+                                contentColor = if (needsBatteryFix) ReelBrakeColors.DarkInk else ReelBrakeColors.TextPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = if (needsBatteryFix) "No Battery Limits" else "Battery ✓",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (isXiaomiDevice) {
+                            OutlinedButton(
+                                onClick = onOpenXiaomiAutostart,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(11.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Text("Xiaomi Autostart", fontSize = 12.sp, color = ReelBrakeColors.TextPrimary)
+                            }
                         }
                     }
                 }

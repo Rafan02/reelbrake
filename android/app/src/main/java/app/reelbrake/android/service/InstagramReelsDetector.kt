@@ -5,7 +5,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 data class ReelsDetectionResult(
     val inReels: Boolean,
-    val reelSignature: String? = null
+    val reelSignature: String? = null,
+    val topHeaderBottomPx: Int = 0,
+    val uiObstacles: List<ScreenRect> = emptyList()
 )
 
 /**
@@ -13,13 +15,22 @@ data class ReelsDetectionResult(
  *
  * Targets the Reels tab AND full-screen vertical Reel viewers (including Reels opened from DMs),
  * while explicitly keeping Instagram Direct Messages, Stories, Camera, and Profile open.
+ *
+ * In the same single-pass tree walk, also records the live screen bounds of Instagram's
+ * header ("Reels", "Friends", settings/camera icons) and interactive controls so the
+ * floating ReelBrake pill automatically positions itself in guaranteed empty space on every phone.
  */
 object InstagramReelsDetector {
 
-    private const val MAX_NODES = 160
+    private const val MAX_NODES = 180
     private const val MAX_DEPTH = 12
+    private const val MAX_OBSTACLES = 48
 
-    fun detect(root: AccessibilityNodeInfo?, screenHeightPx: Int): ReelsDetectionResult {
+    fun detect(
+        root: AccessibilityNodeInfo?,
+        screenWidthPx: Int,
+        screenHeightPx: Int
+    ): ReelsDetectionResult {
         if (root == null) return ReelsDetectionResult(false)
 
         var reelsTabSelected = false
@@ -30,6 +41,8 @@ object InstagramReelsDetector {
         var hasStoryViewerMarker = false
         var hasCameraMarker = false
         var signatureCandidate: String? = null
+        var topHeaderBottomPx = 0
+        val obstacles = ArrayList<ScreenRect>(24)
 
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
@@ -40,11 +53,14 @@ object InstagramReelsDetector {
             val (node, depth) = queue.removeFirst()
             visited++
 
-            val viewId = node.viewIdResourceName?.lowercase() ?: ""
-            val className = node.className?.toString()?.lowercase() ?: ""
-            val contentDesc = node.contentDescription?.toString()?.lowercase() ?: ""
-            val text = node.text?.toString()?.trim() ?: ""
+            val viewId = runCatching { node.viewIdResourceName?.lowercase() }.getOrNull() ?: ""
+            val className = runCatching { node.className?.toString()?.lowercase() }.getOrNull() ?: ""
+            val contentDesc = runCatching { node.contentDescription?.toString()?.lowercase() }.getOrNull() ?: ""
+            val text = runCatching { node.text?.toString()?.trim() }.getOrNull() ?: ""
             val textLower = text.lowercase()
+            val isVisible = runCatching { node.isVisibleToUser }.getOrDefault(true)
+            val isClickable = runCatching { node.isClickable }.getOrDefault(false)
+            val isSelected = runCatching { node.isSelected }.getOrDefault(false)
 
             // 1. Explicit exclusions: DM thread composer / Stories / Camera
             if (className.contains("edittext")) {
@@ -74,7 +90,7 @@ object InstagramReelsDetector {
                     contentDesc == "reels" ||
                     contentDesc.startsWith("reels,") ||
                     contentDesc.startsWith("reels ")
-            if (isReelsTabNode && node.isSelected) {
+            if (isReelsTabNode && isSelected) {
                 reelsTabSelected = true
             }
 
@@ -101,12 +117,18 @@ object InstagramReelsDetector {
                 }
             }
 
+            // Read screen bounds once for pager check + live UI obstacle collection
+            val gotBounds = runCatching {
+                node.getBoundsInScreen(bounds)
+                true
+            }.getOrDefault(false)
+
             // 4. Positive signal C: Full-screen vertical pager + Reels action rail
             if (
+                gotBounds &&
                 !hasFullScreenVerticalPager &&
                 (className.contains("viewpager") || className.contains("recyclerview"))
             ) {
-                node.getBoundsInScreen(bounds)
                 if (screenHeightPx > 0 && bounds.height() >= (screenHeightPx * 0.68f)) {
                     hasFullScreenVerticalPager = true
                 }
@@ -124,10 +146,55 @@ object InstagramReelsDetector {
                 reelActionSignals++
             }
 
+            // 5. Collect live Instagram UI element bounds (text labels, tabs, icons, buttons)
+            //    so the floating ReelBrake pill never overlaps "Reels", "Friends", settings, etc.
+            if (gotBounds && isVisible && screenWidthPx > 0 && screenHeightPx > 0) {
+                val bw = bounds.width()
+                val bh = bounds.height()
+                val isGiantContainer =
+                    (bw >= screenWidthPx * 0.80f && bh >= screenHeightPx * 0.25f) ||
+                        bh >= screenHeightPx * 0.45f
+                val isInteractiveOrLabeled =
+                    text.isNotEmpty() ||
+                        contentDesc.isNotEmpty() ||
+                        isClickable ||
+                        className.contains("textview") ||
+                        className.contains("imageview") ||
+                        className.contains("button")
+
+                if (!isGiantContainer && isInteractiveOrLabeled && bw > 6 && bh > 6) {
+                    val clampedTop = bounds.top.coerceIn(0, screenHeightPx)
+                    val clampedBottom = bounds.bottom.coerceIn(0, screenHeightPx)
+                    val clampedLeft = bounds.left.coerceIn(0, screenWidthPx)
+                    val clampedRight = bounds.right.coerceIn(0, screenWidthPx)
+
+                    if (clampedRight > clampedLeft && clampedBottom > clampedTop) {
+                        // Track Instagram top header bar bottom ("Reels", "Friends", Settings, Camera, etc.)
+                        val topZoneLimit = (screenHeightPx * 0.20f).toInt()
+                        if (clampedTop < topZoneLimit && clampedBottom <= (screenHeightPx * 0.26f).toInt()) {
+                            if (clampedBottom > topHeaderBottomPx) {
+                                topHeaderBottomPx = clampedBottom
+                            }
+                        }
+
+                        if (obstacles.size < MAX_OBSTACLES) {
+                            obstacles.add(
+                                ScreenRect(
+                                    left = clampedLeft,
+                                    top = clampedTop,
+                                    right = clampedRight,
+                                    bottom = clampedBottom
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             if (depth < MAX_DEPTH) {
-                val childCount = node.childCount
+                val childCount = runCatching { node.childCount }.getOrDefault(0)
                 for (i in 0 until childCount) {
-                    val child = node.getChild(i) ?: continue
+                    val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
                     queue.add(child to depth + 1)
                 }
             }
@@ -144,7 +211,9 @@ object InstagramReelsDetector {
 
         return ReelsDetectionResult(
             inReels = inReels,
-            reelSignature = if (inReels) signatureCandidate else null
+            reelSignature = if (inReels) signatureCandidate else null,
+            topHeaderBottomPx = if (inReels) topHeaderBottomPx else 0,
+            uiObstacles = if (inReels) obstacles else emptyList()
         )
     }
 }
