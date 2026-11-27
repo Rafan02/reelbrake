@@ -1,5 +1,5 @@
 # Local runtime state & Python cache
-data/
+/data/
 __pycache__/
 *.pyc
 .pytest_cache/
