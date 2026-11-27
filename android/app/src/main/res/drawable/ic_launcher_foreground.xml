@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer sage brake ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28"
+        android:strokeWidth="4.8"
+        android:strokeColor="#7ECEA0" />
+    <!-- Warm amber arc accent -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M78,44 A26,26 0 0,1 66,77"
+        android:strokeWidth="4.8"
+        android:strokeColor="#F2B362"
+        android:strokeLineCap="round" />
+    <!-- Center pause bars -->
+    <path
+        android:fillColor="#F4F1EA"
+        android:pathData="M44,43 h5.5 a2,2 0 0,1 2,2 v18 a2,2 0 0,1 -2,2 h-5.5 a2,2 0 0,1 -2,-2 v-18 a2,2 0 0,1 2,-2 z" />
+    <path
+        android:fillColor="#F4F1EA"
+        android:pathData="M58.5,43 h5.5 a2,2 0 0,1 2,2 v18 a2,2 0 0,1 -2,2 h-5.5 a2,2 0 0,1 -2,-2 v-18 a2,2 0 0,1 2,-2 z" />
+</vector>

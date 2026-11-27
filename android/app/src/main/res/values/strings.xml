@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ReelBrake</string>
+    <string name="accessibility_service_label">ReelBrake — Reels Guard</string>
+    <string name="accessibility_service_description">Detects when you are scrolling Instagram Reels (while ignoring DMs, Feed, and Profile) and shows progressive friction overlays to break doomscrolling. Never reads messages or collects personal data.</string>
+</resources>

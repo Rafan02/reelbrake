@@ -1,0 +1,69 @@
+{
+  "manifest_version": 3,
+  "name": "ReelBrake — Stop Reels Doomscrolling",
+  "short_name": "ReelBrake",
+  "version": "1.2.2",
+  "description": "Stop doomscrolling on Instagram Web Reels with progressive friction: counter pill, grayscale fade, breathing pause, and lock.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.instagram.com/*",
+    "https://instagram.com/*",
+    "http://127.0.0.1:4580/*",
+    "http://localhost:4580/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "dashboard.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "ReelBrake",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.instagram.com/*",
+        "https://instagram.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html",
+        "blocked.css",
+        "blocked.js",
+        "dashboard.html",
+        "styles.css",
+        "app.js",
+        "simulator.js",
+        "icons/*"
+      ],
+      "matches": [
+        "https://www.instagram.com/*",
+        "https://instagram.com/*"
+      ]
+    }
+  ]
+}

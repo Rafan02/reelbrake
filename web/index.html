@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReelBrake — Stop Instagram Web Reels Doomscrolling</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="32" height="32">
+            <rect x="2" y="2" width="32" height="32" rx="9" fill="#1b231f" stroke="rgba(126,206,160,0.45)" stroke-width="1.5"/>
+            <circle cx="18" cy="18" r="10.5" fill="none" stroke="#7ecea0" stroke-width="2.4" stroke-dasharray="46 20" stroke-linecap="round"/>
+            <rect x="14.2" y="13.2" width="2.6" height="9.6" rx="1.2" fill="#f3efe6"/>
+            <rect x="19.2" y="13.2" width="2.6" height="9.6" rx="1.2" fill="#f3efe6"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">ReelBrake</span>
+          <span class="brand-tag">Instagram Reels Guard</span>
+        </div>
+      </div>
+
+      <nav class="nav" role="tablist" aria-label="Primary navigation">
+        <button class="nav-item active" data-tab="dashboard" role="tab" aria-selected="true">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10" cy="10" r="7.2"/>
+              <circle cx="10" cy="10" r="2.8"/>
+            </svg>
+          </span>
+          <span>Overview</span>
+        </button>
+        <button class="nav-item" data-tab="rules" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3.5" y1="6" x2="16.5" y2="6"/>
+              <circle cx="7.5" cy="6" r="1.8" fill="var(--bg-elevated)"/>
+              <line x1="3.5" y1="14" x2="16.5" y2="14"/>
+              <circle cx="13" cy="14" r="1.8" fill="var(--bg-elevated)"/>
+            </svg>
+          </span>
+          <span>Friction Rules</span>
+        </button>
+        <button class="nav-item" data-tab="simulator" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3.5" y="3.5" width="13" height="13" rx="3.2"/>
+              <polygon points="8.4,7.3 13.2,10 8.4,12.7" fill="currentColor" stroke="none"/>
+            </svg>
+          </span>
+          <span>Live Simulator</span>
+        </button>
+        <button class="nav-item" data-tab="setup" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2.8l6.2 3.6v7.2L10 17.2l-6.2-3.6V6.4L10 2.8z"/>
+              <circle cx="10" cy="10" r="2.2"/>
+            </svg>
+          </span>
+          <span>Chrome Extension</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="ext-status-card" id="ext-status-card">
+          <div class="ext-status-top">
+            <span class="status-dot" id="ext-dot"></span>
+            <strong id="ext-status-title">Extension not connected</strong>
+          </div>
+          <p id="ext-status-sub">Load the unpacked extension in Chrome to protect instagram.com/reels.</p>
+          <button class="btn-link" data-jump="setup" id="ext-setup-link">Setup instructions →</button>
+        </div>
+
+        <label class="master-switch">
+          <span>
+            <strong>Guard Active</strong>
+            <small id="master-status-text">Monitoring Reels</small>
+          </span>
+          <input type="checkbox" id="master-enabled" checked />
+        </label>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">Attention Overview</h1>
+          <p id="page-subtitle">Progressive friction that gently breaks the Instagram Reels loop before you lose an hour.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="stage-pill" id="top-stage-pill">Stage 0 • Aware</span>
+          <button class="btn-secondary" id="btn-top-simulate">Try Simulator</button>
+          <button class="btn-danger-soft" id="btn-top-lock">Lock Reels Now</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <div class="dashboard-grid">
+          <!-- Hero Budget Ring Card -->
+          <article class="card hero-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Today's Budget</span>
+                <h2 id="hero-headline">Calm &amp; in control</h2>
+              </div>
+              <span class="chart-caption">Resets at midnight</span>
+            </div>
+
+            <div class="hero-body">
+              <div class="ring-container">
+                <svg class="budget-ring" viewBox="0 0 180 180" aria-hidden="true">
+                  <circle class="ring-bg" cx="90" cy="90" r="74" />
+                  <circle class="ring-progress" id="dash-ring" cx="90" cy="90" r="74" stroke-dasharray="464.96" stroke-dashoffset="464.96" />
+                </svg>
+                <div class="ring-label">
+                  <strong id="dash-reels-ratio">0 / 10</strong>
+                  <span>Reels watched</span>
+                  <small id="dash-time-ratio">00:00 / 06:00</small>
+                </div>
+              </div>
+
+              <div class="hero-metrics">
+                <div class="metric-tile">
+                  <span>Budget used</span>
+                  <strong id="dash-pct">0%</strong>
+                </div>
+                <div class="metric-tile">
+                  <span>Color saturation</span>
+                  <strong id="dash-sat">100%</strong>
+                </div>
+                <div class="metric-tile">
+                  <span>Stepped away</span>
+                  <strong id="dash-wins">0×</strong>
+                </div>
+                <div class="metric-tile">
+                  <span>Breathe pauses</span>
+                  <strong id="dash-breathes">0×</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="intention-strip">
+              <span class="intention-label">Your intention</span>
+              <p id="dash-intention">"Check DMs and close Instagram — protect my focus."</p>
+            </div>
+          </article>
+
+          <!-- Progressive Friction Pipeline -->
+          <article class="card pipeline-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Intervention Curve</span>
+                <h2>4-Stage Progressive Friction</h2>
+              </div>
+              <button class="btn-link" data-jump="rules">Tune thresholds →</button>
+            </div>
+
+            <ol class="pipeline" id="friction-pipeline">
+              <li class="pipe-step active" data-stage="0">
+                <div class="pipe-badge">0</div>
+                <div class="pipe-content">
+                  <div class="pipe-row">
+                    <strong>Aware Counter Pill</strong>
+                    <span class="pipe-threshold">0%</span>
+                  </div>
+                  <p>Floating reel &amp; timer pill in the corner of Instagram Reels with a 1-click "Leave Reels" exit.</p>
+                </div>
+              </li>
+              <li class="pipe-step" data-stage="1">
+                <div class="pipe-badge">1</div>
+                <div class="pipe-content">
+                  <div class="pipe-row">
+                    <strong>Grayscale &amp; Desaturation Fade</strong>
+                    <span class="pipe-threshold" id="pipe-gray-at">50%</span>
+                  </div>
+                  <p>Gradually drains vibrant colors from Reels videos to lower novelty and dopamine pull.</p>
+                </div>
+              </li>
+              <li class="pipe-step" data-stage="2">
+                <div class="pipe-badge">2</div>
+                <div class="pipe-content">
+                  <div class="pipe-row">
+                    <strong>Mindful Breathing Pause</strong>
+                    <span class="pipe-threshold" id="pipe-breathe-at">80%</span>
+                  </div>
+                  <p>Auto-pauses playback for a slow breathing countdown and reminds you of your intention.</p>
+                </div>
+              </li>
+              <li class="pipe-step" data-stage="3">
+                <div class="pipe-badge">3</div>
+                <div class="pipe-content">
+                  <div class="pipe-row">
+                    <strong>Hard Brake &amp; Calm Redirect</strong>
+                    <span class="pipe-threshold">100%</span>
+                  </div>
+                  <p id="pipe-hard-desc">Redirects /reels/ to your calm reset page while keeping DMs and regular feed open.</p>
+                </div>
+              </li>
+            </ol>
+          </article>
+
+          <!-- 7-Day Trend Chart -->
+          <article class="card chart-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Weekly Rhythm</span>
+                <h2>Last 7 Days of Reels</h2>
+              </div>
+              <span class="chart-caption" id="chart-limit-label">Daily cap: 10 reels</span>
+            </div>
+            <div class="chart-wrap" id="weekly-chart" aria-label="7-day reels chart"></div>
+          </article>
+
+          <!-- Live Event Log -->
+          <article class="card events-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Activity Stream</span>
+                <h2>Recent Guard Events</h2>
+              </div>
+              <span class="live-badge">Auto-sync</span>
+            </div>
+            <ul class="event-list" id="event-list">
+              <li class="event-empty">No Reels activity logged yet today. Open Instagram Reels or test in the Live Simulator.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 2: RULES & SCHEDULE -->
+      <section class="tab-panel" id="tab-rules">
+        <form id="rules-form" class="rules-grid">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Daily Allowance</span>
+                <h2>Budgets &amp; Thresholds</h2>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-row">
+                <label for="input-reel-limit">Daily Reel limit</label>
+                <output id="out-reel-limit">10 reels</output>
+              </div>
+              <input type="range" id="input-reel-limit" min="3" max="40" step="1" value="10" />
+            </div>
+
+            <div class="field-group">
+              <div class="field-row">
+                <label for="input-minute-limit">Daily Time limit</label>
+                <output id="out-minute-limit">6 min</output>
+              </div>
+              <input type="range" id="input-minute-limit" min="1" max="30" step="1" value="6" />
+            </div>
+
+            <div class="field-group">
+              <div class="field-row">
+                <label for="input-gray-pct">Stage 1: Start grayscale fade at</label>
+                <output id="out-gray-pct">50%</output>
+              </div>
+              <input type="range" id="input-gray-pct" min="20" max="80" step="5" value="50" />
+            </div>
+
+            <div class="field-group">
+              <div class="field-row">
+                <label for="input-breathe-pct">Stage 2: Trigger breathing pause at</label>
+                <output id="out-breathe-pct">80%</output>
+              </div>
+              <input type="range" id="input-breathe-pct" min="40" max="95" step="5" value="80" />
+            </div>
+
+            <div class="field-group">
+              <div class="field-row">
+                <label for="input-breathe-sec">Breathing pause duration</label>
+                <output id="out-breathe-sec">10 sec</output>
+              </div>
+              <input type="range" id="input-breathe-sec" min="4" max="30" step="2" value="10" />
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Hard Limit &amp; Filters</span>
+                <h2>Protection Behavior</h2>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="input-hard-action">When budget hits 100%</label>
+              <select id="input-hard-action" class="select-input">
+                <option value="redirect">Redirect to Calm Focus Page (Recommended)</option>
+                <option value="overlay">Lock Shield Overlay on Instagram Reels</option>
+              </select>
+            </div>
+
+            <label class="switch-row">
+              <span>
+                <strong>Hide Reels link in Instagram navigation</strong>
+                <small>Removes the Reels sidebar shortcut while keeping DMs, Home, and Profile.</small>
+              </span>
+              <input type="checkbox" id="input-hide-nav" />
+            </label>
+
+            <label class="switch-row">
+              <span>
+                <strong>Strict Lock Mode</strong>
+                <small>Removes the reflection-phrase emergency unlock once your daily cap is hit.</small>
+              </span>
+              <input type="checkbox" id="input-strict-mode" />
+            </label>
+
+            <div class="field-group" style="margin-top: 14px;">
+              <div class="field-row">
+                <label for="input-max-unlocks">Max reflection unlocks per day</label>
+                <output id="out-max-unlocks">2 / day</output>
+              </div>
+              <input type="range" id="input-max-unlocks" min="1" max="5" step="1" value="2" />
+              <small class="help-text">Each unlock grants +3 reels / +2 min. Once used up, Reels stay locked until midnight.</small>
+            </div>
+
+            <div class="field-group" style="margin-top: 14px;">
+              <label for="input-phrase">Mindful unlock reflection sentence</label>
+              <input type="text" id="input-phrase" class="text-input" />
+              <small class="help-text">Must be typed verbatim (no copy &amp; paste) when Strict Mode is off.</small>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Automatic Lockout</span>
+                <h2>Quiet Hours</h2>
+              </div>
+            </div>
+
+            <label class="switch-row">
+              <span>
+                <strong>Enable Quiet Hours</strong>
+                <small>Immediately blocks Instagram Reels during your sleep or deep-work window.</small>
+              </span>
+              <input type="checkbox" id="input-quiet-enabled" />
+            </label>
+
+            <div class="time-pair">
+              <div class="field-group">
+                <label for="input-quiet-start">Starts at</label>
+                <input type="time" id="input-quiet-start" class="text-input" value="22:30" />
+              </div>
+              <div class="field-group">
+                <label for="input-quiet-end">Ends at</label>
+                <input type="time" id="input-quiet-end" class="text-input" value="07:30" />
+              </div>
+            </div>
+
+            <div class="field-group" style="margin-top: 14px;">
+              <label for="input-intention">Personal intention reminder</label>
+              <textarea id="input-intention" class="text-input textarea-input" rows="3"></textarea>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Healthy Off-Ramps</span>
+                <h2>2-Minute Reset Alternatives</h2>
+              </div>
+            </div>
+            <p class="card-desc">Shown on your calm focus page when ReelBrake stops a scroll session.</p>
+            <div class="alt-editor-list" id="alt-editor-list"></div>
+            <div class="alt-add-row">
+              <input type="text" id="input-new-alt" class="text-input" placeholder="e.g. Make herbal tea or stretch shoulders" />
+              <button type="button" class="btn-secondary" id="btn-add-alt">Add</button>
+            </div>
+          </article>
+
+          <div class="rules-save-bar">
+            <span id="save-hint">Changes sync automatically with your Chrome Extension.</span>
+            <button type="submit" class="btn-primary">Save Rules &amp; Sync</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- TAB 3: LIVE INTERACTIVE SIMULATOR -->
+      <section class="tab-panel" id="tab-simulator">
+        <div class="simulator-layout">
+          <article class="card sim-controls-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Interactive Preview</span>
+                <h2>Test Progressive Friction</h2>
+              </div>
+            </div>
+            <p class="card-desc">
+              Scroll through this mock Instagram Web Reels feed to experience the exact 4-stage intervention curve configured in your rules—without touching your real Instagram account.
+            </p>
+
+            <label class="switch-row">
+              <span>
+                <strong>Sandbox mode</strong>
+                <small>Keep simulator separate from your real daily counter.</small>
+              </span>
+              <input type="checkbox" id="sim-sandbox" checked />
+            </label>
+
+            <div class="sim-live-readout">
+              <div>
+                <span>Current stage</span>
+                <strong id="sim-stage-label">Stage 0 • Aware</strong>
+              </div>
+              <div>
+                <span>Grayscale filter</span>
+                <strong id="sim-gray-label">0%</strong>
+              </div>
+              <div>
+                <span>Reels scrolled</span>
+                <strong id="sim-reels-label">0 / 10</strong>
+              </div>
+              <div>
+                <span>Elapsed time</span>
+                <strong id="sim-time-label">00:00</strong>
+              </div>
+            </div>
+
+            <div class="sim-buttons">
+              <button class="btn-primary" id="sim-next-reel">Scroll to Next Reel ↓</button>
+              <button class="btn-secondary" id="sim-add-time">Simulate +45s Watching</button>
+              <button class="btn-ghost-sm" id="sim-reset">Reset Simulator</button>
+            </div>
+
+            <div class="sim-tip">
+              <strong>Tip:</strong> You can also press <kbd>↓</kbd> or scroll your mouse wheel directly over the Reels viewport on the right.
+            </div>
+          </article>
+
+          <!-- Realistic Instagram Reels Viewport -->
+          <div class="sim-stage-frame">
+            <div class="sim-browser-bar">
+              <span class="dot red"></span>
+              <span class="dot yellow"></span>
+              <span class="dot green"></span>
+              <div class="sim-url" id="sim-url">instagram.com/reels/Cx9ReelDemo1/</div>
+            </div>
+
+            <div class="sim-viewport" id="sim-viewport" tabindex="0">
+              <!-- Mock Reel Surface (receives grayscale filter!) -->
+              <div class="sim-reel-surface" id="sim-reel-surface">
+                <div class="sim-reel-bg" id="sim-reel-bg"></div>
+                <div class="sim-reel-progress" aria-hidden="true"><span id="sim-reel-progress-bar"></span></div>
+                <div class="sim-reel-meta">
+                  <span class="sim-creator" id="sim-creator">@ambient.craft</span>
+                  <p class="sim-caption" id="sim-caption">Late-night espresso pour in slow motion ✨ #coffee #asmr</p>
+                  <span class="sim-audio" id="sim-audio">♫ Original Audio — lo-fi tape loop</span>
+                </div>
+                <div class="sim-reel-rail" aria-hidden="true">
+                  <div class="sim-rail-item">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.4s-7-4.5-9.2-8.4C1.2 9.1 2.7 5.5 6 5.1c2-.2 3.7.8 4.6 2.2.3.5 1.1.5 1.4 0 .9-1.4 2.6-2.4 4.6-2.2 3.3.4 4.8 4 3.2 6.9C19 15.9 12 20.4 12 20.4z"/></svg>
+                    <span>48.2K</span>
+                  </div>
+                  <div class="sim-rail-item">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 20.5l1.5-4.9A8.5 8.5 0 1 1 21 11.5z"/></svg>
+                    <span>612</span>
+                  </div>
+                  <div class="sim-rail-item">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                    <span>Share</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Stage 0/1 Floating Pill -->
+              <div class="sim-pill" id="sim-pill">
+                <span class="sim-pill-dot"></span>
+                <div>
+                  <strong id="sim-pill-title">Reel 0 / 10</strong>
+                  <small id="sim-pill-sub">00:00 / 06:00 • Aware</small>
+                </div>
+                <button class="sim-pill-exit" id="sim-pill-exit">Leave Reels</button>
+              </div>
+
+              <!-- Stage 2 Breathing Pause Overlay -->
+              <div class="sim-overlay" id="sim-breathe-overlay">
+                <div class="sim-modal">
+                  <span class="sim-modal-badge amber">Stage 2 • Mindful Pause</span>
+                  <h3>Take one slow breath</h3>
+                  <p id="sim-breathe-desc">You are approaching your daily Reels budget.</p>
+                  <div class="sim-breath-ring" id="sim-breath-phase">Inhale…</div>
+                  <div class="sim-breath-timer" id="sim-breath-timer">10s remaining</div>
+                  <button class="btn-primary" id="sim-breathe-leave">Step away now (Recommended)</button>
+                  <button class="sim-ghost-link" id="sim-breathe-continue" disabled>Finish remaining budget (10s)</button>
+                </div>
+              </div>
+
+              <!-- Stage 3 Locked / Redirected Screen -->
+              <div class="sim-overlay" id="sim-lock-overlay">
+                <div class="sim-modal">
+                  <span class="sim-modal-badge coral">Stage 3 • Reels Brake Engaged</span>
+                  <h3>You stopped the scroll.</h3>
+                  <p id="sim-lock-desc">Daily budget reached. Instagram DMs stay open while Reels rest.</p>
+                  <div class="sim-intention-quote" id="sim-lock-intention"></div>
+                  <button class="btn-primary" id="sim-lock-reset">Close Reels &amp; Reset Demo</button>
+                  <div class="sim-unlock-wrap" id="sim-unlock-wrap">
+                    <button class="sim-ghost-link" id="sim-unlock-toggle">Need an intentional extension?</button>
+                    <div class="sim-unlock-panel" id="sim-unlock-panel">
+                      <div class="sim-phrase-box" id="sim-phrase-box"></div>
+                      <input type="text" class="text-input" id="sim-phrase-input" placeholder="Type exact sentence above (spaces allowed, no paste)…" autocomplete="off" spellcheck="false" />
+                      <div class="sim-phrase-status" id="sim-phrase-status">Type manually — copy &amp; paste is disabled.</div>
+                      <button class="btn-secondary" id="sim-phrase-submit" disabled>Unlock +3 reels</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Stepped Away Celebration Overlay -->
+              <div class="sim-overlay" id="sim-win-overlay">
+                <div class="sim-modal">
+                  <span class="sim-modal-badge sage">Attention Protected</span>
+                  <h3>Clean exit from Reels!</h3>
+                  <p>On real Instagram, this routes straight to your DMs or calm reset page so you don't get pulled back in.</p>
+                  <button class="btn-primary" id="sim-win-again">Run Simulator Again</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: CHROME EXTENSION SETUP -->
+      <section class="tab-panel" id="tab-setup">
+        <div class="setup-grid">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">3-Minute Install</span>
+                <h2>Connect the Chrome Extension</h2>
+              </div>
+              <span class="stage-pill" id="setup-conn-badge">Waiting for ping…</span>
+            </div>
+            <p class="card-desc">
+              Browsers isolate websites from each other for security, so the Companion Web App pairs with an unpacked Manifest V3 Chrome Extension that runs directly on <code>instagram.com</code>.
+            </p>
+
+            <ol class="setup-steps">
+              <li>
+                <strong>Open Chrome Extensions</strong>
+                <p>Navigate to <code>chrome://extensions</code> in Google Chrome (or Edge / Brave).</p>
+              </li>
+              <li>
+                <strong>Enable Developer Mode</strong>
+                <p>Toggle <em>Developer mode</em> in the top-right corner of the Extensions page.</p>
+              </li>
+              <li>
+                <strong>Load Unpacked Extension</strong>
+                <p>Click <em>Load unpacked</em> and select the extension folder below:</p>
+                <div class="path-box">
+                  <code id="ext-folder-path">C:\Users\HP\.gemini\antigravity\scratch\reelbrake\extension</code>
+                  <button class="btn-secondary" id="btn-copy-path">Copy Path</button>
+                </div>
+              </li>
+              <li>
+                <strong>Visit Instagram Web Reels</strong>
+                <p>Open <code>https://www.instagram.com/reels/</code> — you will immediately see the subtle ReelBrake pill in the top-right corner, and the status pill above will turn green.</p>
+              </li>
+            </ol>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">Architecture &amp; DevTools</span>
+                <h2>How Sync &amp; Offline Protection Work</h2>
+              </div>
+            </div>
+            <ul class="info-list">
+              <li>
+                <strong>Works even if this web app is closed</strong>
+                <p>The Chrome extension stores your rules and daily counter in <code>chrome.storage.local</code>, so Reels stay protected even when the local Python server isn't running.</p>
+              </li>
+              <li>
+                <strong>Two-way real-time sync</strong>
+                <p>Whenever this Companion Web App runs at <code>http://127.0.0.1:4580</code>, rules updated here push to the extension and Instagram Reels stats stream straight back into your 7-day dashboard.</p>
+              </li>
+              <li>
+                <strong>Shadow DOM Isolation</strong>
+                <p>All injected UI (counter pill, breathing ring, lock shield) lives inside an isolated Shadow DOM so Instagram CSS updates never break the controls.</p>
+              </li>
+              <li>
+                <strong>Inspecting with Chrome DevTools</strong>
+                <p>Inspect the service worker from <code>chrome://extensions</code> → <em>Inspect views: service worker</em>, or automate extension testing via <code>chrome-devtools-mcp --categoryExtensions</code>.</p>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

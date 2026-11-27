@@ -1,0 +1,26 @@
+# Local runtime state & Python cache
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Private Android signing keys — NEVER commit these!
+signing/
+*.keystore
+*.jks
+*.p12
+*.pfx
+local.properties
+
+# Android & Gradle build outputs
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/captures/
+*.iml
+
+# Temporary OS & screenshot artifacts
+.DS_Store
+Thumbs.db
+dist/check_*.png

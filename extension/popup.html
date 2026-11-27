@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReelBrake</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-dot" id="status-dot"></span>
+        <div>
+          <h1>ReelBrake</h1>
+          <p id="sync-status">Checking companion app…</p>
+        </div>
+      </div>
+      <span class="stage-chip" id="stage-chip">Aware</span>
+    </header>
+
+    <section class="ring-section">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-track" cx="60" cy="60" r="50" />
+        <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+      </svg>
+      <div class="ring-center">
+        <strong id="reels-count">0 / 10</strong>
+        <span>Reels today</span>
+        <small id="time-count">00:00 / 06:00</small>
+      </div>
+    </section>
+
+    <section class="toggles">
+      <label class="toggle-row">
+        <span>
+          <strong>Protection Active</strong>
+          <small>Progressive friction on instagram.com/reels</small>
+        </span>
+        <input type="checkbox" id="toggle-enabled" />
+      </label>
+      <label class="toggle-row">
+        <span>
+          <strong>Hide Reels Nav Link</strong>
+          <small>Keep DMs &amp; feed, hide sidebar shortcut</small>
+        </span>
+        <input type="checkbox" id="toggle-hide-nav" />
+      </label>
+      <label class="toggle-row">
+        <span>
+          <strong>Strict Lock Mode</strong>
+          <small>Disable reflection-phrase unlock</small>
+        </span>
+        <input type="checkbox" id="toggle-strict" />
+      </label>
+    </section>
+
+    <footer class="actions">
+      <button class="btn-primary" id="btn-dashboard">Open Companion Web App</button>
+      <button class="btn-danger" id="btn-lock-now">Lock Reels Now</button>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

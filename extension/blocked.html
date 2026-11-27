@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReelBrake — Take Back Your Attention</title>
+  <link rel="stylesheet" href="blocked.css" />
+</head>
+<body>
+  <main class="shell">
+    <div class="card">
+      <div class="pill" id="reason-pill">Stage 3 • Reels Brake Engaged</div>
+      <h1 id="headline">You stopped the scroll.</h1>
+      <p class="subtitle" id="subtitle">
+        Your daily Instagram Reels budget is complete. Your DMs and regular feed are still open whenever you need them.
+      </p>
+
+      <div class="intention-box" id="intention-box"></div>
+
+      <div class="stats-grid">
+        <div class="stat">
+          <span class="label">Reels today</span>
+          <strong id="stat-reels">0 / 10</strong>
+        </div>
+        <div class="stat">
+          <span class="label">Time on Reels</span>
+          <strong id="stat-time">00:00</strong>
+        </div>
+        <div class="stat">
+          <span class="label">Stepped away</span>
+          <strong id="stat-wins">0×</strong>
+        </div>
+      </div>
+
+      <section class="alternatives">
+        <h2>Pick a 2-minute reset instead</h2>
+        <div class="alt-list" id="alt-list"></div>
+      </section>
+
+      <div class="actions">
+        <a class="btn-primary" href="https://www.instagram.com/direct/inbox/">Open Instagram DMs</a>
+        <button class="btn-secondary" id="open-dashboard">Open ReelBrake Companion Web App</button>
+      </div>
+
+      <div class="unlock-area" id="unlock-area">
+        <button class="link-btn" id="toggle-unlock">Need an intentional extension?</button>
+        <div class="unlock-form" id="unlock-form">
+          <p class="unlock-hint">Type this reflection sentence verbatim to unlock a small extension:</p>
+          <div class="phrase" id="phrase-text"></div>
+          <input id="phrase-input" type="text" placeholder="Type the exact sentence above (no paste)…" autocomplete="off" spellcheck="false" />
+          <div class="phrase-status" id="phrase-status">Type manually — copy &amp; paste is disabled.</div>
+          <button class="btn-secondary" id="unlock-submit" disabled>Unlock small extension</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script src="blocked.js"></script>
+</body>
+</html>

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ReelBrake on Instagram</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #000;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Instagram Sidebar */
+    .ig-sidebar {
+      width: 244px;
+      height: 100vh;
+      border-right: 1px solid #262626;
+      padding: 24px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .ig-logo {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      padding: 10px 14px 28px;
+    }
+    .ig-nav-item {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: #f5f5f5;
+      margin-bottom: 4px;
+    }
+    .ig-nav-item.active { font-weight: 700; }
+    .ig-nav-item svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; }
+
+    /* Feed Area */
+    .ig-main {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+      background: #000;
+    }
+
+    /* Reels Frame */
+    .reel-container {
+      width: 410px;
+      height: 730px;
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      background: linear-gradient(175deg, #1d2671 0%, #c33764 65%, #f12711 100%);
+      box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+      transition: filter 0.3s;
+    }
+
+    .reel-overlay-bottom {
+      position: absolute;
+      bottom: 20px;
+      left: 18px;
+      right: 70px;
+      z-index: 10;
+    }
+    .reel-user {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .reel-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #eee;
+    }
+    .reel-name { font-weight: 600; font-size: 14px; }
+    .reel-caption { font-size: 13px; line-height: 1.4; color: #f0f0f0; margin-bottom: 8px; }
+    .reel-music { font-size: 12px; color: #ccc; }
+
+    .reel-actions {
+      position: absolute;
+      right: 14px;
+      bottom: 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .reel-actions div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+
+    /* REELBRAKE SHADOW UI MOCKUP */
+    .rb-pill {
+      position: absolute;
+      top: 24px;
+      right: 28px;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(18, 22, 20, 0.92);
+      border: 1px solid rgba(126, 206, 160, 0.45);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+      color: #f4f1ea;
+      font-size: 13px;
+    }
+    .rb-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #7ecea0;
+      box-shadow: 0 0 10px rgba(126, 206, 160, 0.75);
+    }
+    .rb-metrics strong { font-weight: 600; font-size: 13px; display: block; }
+    .rb-metrics span { font-size: 11px; color: #b7beb9; display: block; }
+    .rb-leave-btn {
+      border: none;
+      background: rgba(126, 206, 160, 0.16);
+      color: #b7f0cf;
+      border: 1px solid rgba(126, 206, 160, 0.3);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Mock Extension Popup Window */
+    .popup-frame {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      width: 320px;
+      background: #121614;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.9);
+      z-index: 100000;
+      display: none;
+    }
+  </style>
+</head>
+<body id="body-root">
+
+  <div class="ig-sidebar">
+    <div class="ig-logo">Instagram</div>
+    <div class="ig-nav-item"><svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> Home</div>
+    <div class="ig-nav-item"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search</div>
+    <div class="ig-nav-item"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> Messages</div>
+    <div class="ig-nav-item active"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5"/><polygon points="10 8 16 12 10 16 10 8"/></svg> Reels</div>
+    <div class="ig-nav-item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> Notifications</div>
+  </div>
+
+  <div class="ig-main" id="ig-main">
+    <!-- Reel Container -->
+    <div class="reel-container" id="reel-box">
+      <div class="reel-overlay-bottom">
+        <div class="reel-user">
+          <div class="reel-avatar"></div>
+          <span class="reel-name">travel.vibes</span>
+        </div>
+        <p class="reel-caption">Sunset over the mountains 🌅 Can't believe this view!</p>
+        <span class="reel-music">♫ Acoustic Horizon • Original Audio</span>
+      </div>
+      <div class="reel-actions">
+        <div>❤️<span>84.2K</span></div>
+        <div>💬<span>1.4K</span></div>
+        <div>↗️<span>Share</span></div>
+      </div>
+    </div>
+
+    <!-- REELBRAKE CORNER PILL -->
+    <div class="rb-pill" id="corner-pill">
+      <div class="rb-dot" id="pill-dot"></div>
+      <div class="rb-metrics">
+        <strong id="pill-text">Reel 4 / 10</strong>
+        <span id="pill-sub">02:15 / 06:00 • Aware</span>
+      </div>
+      <button class="rb-leave-btn">Leave Reels</button>
+    </div>
+
+    <!-- REELBRAKE BREATHING MODAL (Initially hidden or shown via JS) -->
+    <div id="breathe-modal" style="display:none; position:absolute; inset:0; background:rgba(12,15,14,0.88); backdrop-filter:blur(22px); align-items:center; justify-content:center; z-index:999999;">
+      <div style="background:#171c1a; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:32px 28px; width:450px; text-align:center; box-shadow:0 28px 70px rgba(0,0,0,0.6);">
+        <div style="display:inline-block; padding:5px 12px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; background:rgba(242,179,98,0.16); color:#f2b362; border:1px solid rgba(242,179,98,0.35); margin-bottom:14px;">Stage 2 • Mindful Pause</div>
+        <h2 style="font-size:24px; margin-bottom:8px; color:#f7f4ee;">Take one slow breath</h2>
+        <p style="font-size:14px; color:#aeb6b1; line-height:1.55; margin-bottom:20px;">You've watched 8 of 10 reels (04:48). Pause before the algorithm pulls you into the next clip.</p>
+        <div style="width:116px; height:116px; border-radius:50%; margin:0 auto 16px; background:radial-gradient(circle, rgba(126,206,160,0.32), rgba(126,206,160,0.06)); border:2px solid rgba(126,206,160,0.7); display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:600; color:#d5f5e2;">Inhale…</div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <button style="padding:13px; border-radius:14px; border:none; background:#7ecea0; color:#102018; font-weight:700; cursor:pointer;">Step away now (Recommended)</button>
+          <button style="background:transparent; border:none; color:#7d8681; font-size:12px; cursor:pointer; text-decoration:underline;">Finish remaining budget (10s)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- REELBRAKE POPUP OVERLAY MOCK -->
+    <div id="ext-popup" style="display:none; position:absolute; top:18px; right:24px; width:340px; background:#121614; border:1px solid rgba(255,255,255,0.12); border-radius:18px; padding:18px; box-shadow:0 24px 60px rgba(0,0,0,0.9); z-index:9999999;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="width:10px; height:10px; border-radius:50%; background:#7ecea0; display:inline-block;"></span>
+          <strong style="font-size:16px;">ReelBrake</strong>
+        </div>
+        <span style="padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; background:rgba(126,206,160,0.14); color:#7ecea0; border:1px solid rgba(126,206,160,0.3);">Stage 0 • Aware</span>
+      </div>
+      <div style="text-align:center; padding:12px 0;">
+        <div style="font-size:26px; font-weight:700;">4 / 10</div>
+        <div style="font-size:12px; color:#8c9690;">Reels today (02:15 / 06:00)</div>
+      </div>
+      <div style="background:#1a201d; border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:10px 14px; margin:10px 0; display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:13px; font-weight:600;">Protection Active</span>
+        <div style="width:36px; height:20px; background:#7ecea0; border-radius:999px; position:relative;"><div style="width:16px; height:16px; border-radius:50%; background:#0d1a13; position:absolute; right:2px; top:2px;"></div></div>
+      </div>
+      <div style="background:#1a201d; border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:13px; font-weight:600;">Hide Reels Nav Link</span>
+        <div style="width:36px; height:20px; background:#7ecea0; border-radius:999px; position:relative;"><div style="width:16px; height:16px; border-radius:50%; background:#0d1a13; position:absolute; right:2px; top:2px;"></div></div>
+      </div>
+      <button style="width:100%; padding:11px; border-radius:12px; border:none; background:#7ecea0; color:#102018; font-weight:700; font-size:13px; cursor:pointer;">Open Companion Web App</button>
+    </div>
+
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const view = params.get('view');
+    window.addEventListener('DOMContentLoaded', () => {
+      if (view === 'breathe') {
+        document.getElementById('breathe-modal').style.display = 'flex';
+        document.getElementById('corner-pill').style.display = 'none';
+        document.getElementById('reel-box').style.filter = 'grayscale(0.7) saturate(0.3)';
+      } else if (view === 'popup') {
+        document.getElementById('ext-popup').style.display = 'block';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+name: Build & Release ReelBrake Android
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional release tag to publish (e.g. v1.0.0). Leave empty for test build only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Test, Build & Sign APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Compute Android versionName and versionCode
+        id: version
+        shell: bash
+        run: |
+          TAG=""
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          fi
+
+          if [[ -n "$TAG" ]]; then
+            CLEAN="${TAG#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "${CLEAN%%-*}"
+            MAJOR=${MAJOR:-1}
+            MINOR=${MINOR:-0}
+            PATCH=${PATCH:-0}
+            CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+            echo "version_name=$CLEAN" >> "$GITHUB_OUTPUT"
+            echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
+            echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+            echo "version_name=1.0.0-ci.${RUN_NUM}" >> "$GITHUB_OUTPUT"
+            echo "version_code=$((10000 + RUN_NUM))" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode persistent APK signing keystore (if configured)
+        id: signing
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" && -n "$SIGNING_PASSWORD" ]]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/reelbrake-release.p12"
+            echo "keystore_path=${RUNNER_TEMP}/reelbrake-release.p12" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Using persistent release signing keystore."
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SIGNING_KEYSTORE_BASE64 / SIGNING_PASSWORD secrets not set; falling back to debug signing."
+          fi
+
+      - name: Run Android unit tests
+        working-directory: android
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          gradle testDebugUnitTest --stacktrace
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS || 'reelbrake' }}
+        run: |
+          gradle assembleRelease \
+            -PREELBRAKE_VERSION_NAME="${{ steps.version.outputs.version_name }}" \
+            -PREELBRAKE_VERSION_CODE="${{ steps.version.outputs.version_code }}" \
+            --stacktrace
+
+      - name: Prepare versioned APK artifact
+        shell: bash
+        run: |
+          mkdir -p release-output
+          SRC_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [[ -z "$SRC_APK" ]]; then
+            echo "No release APK found!"
+            exit 1
+          fi
+          cp "$SRC_APK" "release-output/reelbrake-android-v${{ steps.version.outputs.version_name }}.apk"
+          ls -lh release-output/
+
+      - name: Upload APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reelbrake-android-v${{ steps.version.outputs.version_name }}
+          path: release-output/*.apk
+
+      - name: Publish GitHub Release
+        if: steps.version.outputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          name: ReelBrake Android ${{ steps.version.outputs.release_tag }}
+          generate_release_notes: true
+          body: |
+            ## ReelBrake for Android (${{ steps.version.outputs.release_tag }})
+
+            **How to install or update:**
+            1. Download `reelbrake-android-v${{ steps.version.outputs.version_name }}.apk` below on your Android phone.
+            2. Tap the APK to install (existing users can also tap **Download & Install Update** directly inside the ReelBrake app).
+            3. On Android 13–15 first install: open **App Info → ⋮ → Allow restricted settings**, then enable **Accessibility → ReelBrake**.
+
+            *(Signed with persistent release key: `${{ steps.signing.outputs.signed }}`)*
+          files: release-output/*.apk
